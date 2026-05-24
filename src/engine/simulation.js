@@ -15,6 +15,10 @@ import {
     evaluateQuadratic,
     haversineMeters
 } from './collision.js';
+import {
+    preCalculateRoutes,
+    getRoute
+} from './pathfinding.js';
 
 let _agentIdCounter = 0;
 let _mosquitoIdCounter = 0;
@@ -81,10 +85,19 @@ export class Simulation {
     onTick(cb) { this._onTick = cb; }
     onEnd(cb)  { this._onEnd = cb; }
 
-    start() {
+    async start() {
         this._spawnAgents();
         this._applyInitialVaccination();
         this.running = true;
+
+        // Pre-calcular todas las rutas OSRM antes de iniciar el loop.
+        // Con fallback automático a línea recta si la API no responde.
+        try {
+            await preCalculateRoutes(NODES);
+        } catch (err) {
+            console.warn('[Simulation] Pathfinding falló, usando interpolación lineal:', err);
+        }
+
         this._scheduleLoop();
         this._emitEvent('Inicio de simulación');
     }
@@ -251,14 +264,24 @@ export class Simulation {
                 const destNode = NODES.find(n => n.id === destination);
                 if (destNode) {
                     const speed = h.getSpeed(this.config); // km/h
-                    // Distancia real en km usando Haversine
-                    const distKm = haversineMeters(
-                        h.position.lat, h.position.lng,
-                        destNode.lat, destNode.lng
-                    ) / 1000;
+
+                    // Obtener ruta pre-calculada (OSRM o fallback lineal)
+                    const fromId = h.currentNode?.id;
+                    const route  = fromId ? getRoute(fromId, destination) : null;
+
+                    // Usar distancia real de la ruta, o Haversine si no hay ruta
+                    const distKm = route?.distanceKm ?? (
+                        haversineMeters(
+                            h.position.lat, h.position.lng,
+                            destNode.lat, destNode.lng
+                        ) / 1000
+                    );
+
                     // Ticks = distancia / velocidad (1 tick = 1 hora)
                     const ticks = Math.max(1, Math.round(distKm / speed));
-                    h.startTransit(destNode, ticks);
+
+                    // Pasar waypoints reales para interpolación sobre calles
+                    h.startTransit(destNode, ticks, route?.coords ?? null);
                 }
             }
 
