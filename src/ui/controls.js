@@ -4,15 +4,22 @@
 // ============================================
 
 export class Controls {
-    constructor(containerId, simulation) {
+    constructor(containerId, simulation = null) {
         this.container = document.getElementById(containerId);
-        if(!this.container) return; // Si aún no se ha renderizado el dashboard
+        if(!this.container) return;
+
+        this.simulation = simulation; // Referencia al motor (puede ser null en modo mock)
 
         this.renderButtons();
         this.setupSpeedControls();
         
-        // Enfermedad por defecto (se cambiará desde main.js)
+        // Enfermedad por defecto
         this.setDiseaseMode('COVID-19'); 
+    }
+
+    /** Permite inyectar el motor después de que start() sea llamado */
+    setSimulation(sim) {
+        this.simulation = sim;
     }
 
     renderButtons() {
@@ -41,12 +48,25 @@ export class Controls {
             </button>
         `;
 
-        // Añadir toggle behavior
+        // Conectar clicks al motor
+        const actionMap = {
+            'btn-vaccine':    (sim) => sim.applyVaccination(),
+            'btn-mask':       (sim) => sim.applyMasks(),
+            'btn-quarantine': (sim) => sim.applyQuarantine(),
+            'btn-fumigate':   (sim) => sim.applyFumigation(),
+            'btn-clean-water':(sim) => sim.applyBreedingRemoval(),
+            'btn-dots':       (sim) => sim.applyTreatment('dots'),
+            'btn-cure':       (sim) => sim.applyTreatment('experimental'),
+        };
+
         const buttons = this.container.querySelectorAll('.btn-intervention');
         buttons.forEach(btn => {
             btn.addEventListener('click', () => {
                 btn.classList.toggle('active');
-                // TODO: Emitir evento al motor de simulación
+                const action = actionMap[btn.id];
+                if (action && this.simulation) {
+                    action(this.simulation);
+                }
             });
         });
     }
@@ -72,7 +92,14 @@ export class Controls {
             btn.addEventListener('click', () => {
                 speedBtns.forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
-                // TODO: Emitir evento de cambio de velocidad
+                const speed = parseFloat(btn.dataset.speed);
+                if (this.simulation) {
+                    if (speed === 0) this.simulation.pause();
+                    else {
+                        if (!this.simulation.running) this.simulation.resume();
+                        this.simulation.setSpeed(speed);
+                    }
+                }
             });
         });
     }

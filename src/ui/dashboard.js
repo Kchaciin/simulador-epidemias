@@ -142,11 +142,12 @@ export class Dashboard {
             this.segments.v.style.width = `${(stats.V / total) * 100}%`;
         }
 
-        // Actualizar R0
-        this.rIndicatorValue.textContent = stats.R0.toFixed(2);
+        // Actualizar R0 — compatible con motor real (r_eff) y mock (R0)
+        const reff = stats.r_eff ?? stats.R0 ?? 0;
+        this.rIndicatorValue.textContent = reff.toFixed(2);
         this.rIndicator.className = 'r-indicator';
-        if (stats.R0 > 1.5) this.rIndicator.classList.add('danger');
-        else if (stats.R0 > 1.0) this.rIndicator.classList.add('warning');
+        if (reff > 1.5) this.rIndicator.classList.add('danger');
+        else if (reff > 1.0) this.rIndicator.classList.add('warning');
         else this.rIndicator.classList.add('safe');
         
         // Reloj simulado
