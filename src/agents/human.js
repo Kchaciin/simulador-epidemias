@@ -5,6 +5,7 @@
 // ============================================
 
 import { Agent } from './agent.js';
+import { buildSegmentData, samplePolyline } from '../engine/pathfinding.js';
 import { SPEEDS, ROUTINES, applyVariance, decideSalida } from '../config/routines.js';
 
 /**
@@ -67,6 +68,13 @@ export class Human extends Agent {
         // Pre-calcular las horas ajustadas para este agente (se recalculan cada día)
         this._scheduledActions = [];
         this._lastScheduleDay = -1;
+
+        // --- Pathfinding ---
+        // Coordenadas reales de la ruta activa [[lng, lat], ...] (de OSRM)
+        // null → usa interpolación lineal como fallback
+        this.routeCoords = null;
+        // Datos pre-computados de segmentos para samplePolyline() eficiente
+        this._routeSegmentData = null;
     }
 
     /**
@@ -195,16 +203,36 @@ export class Human extends Agent {
      * @param {Object} targetNode - Nodo destino (objeto)
      * @param {number} estimatedTicks - Ticks estimados para llegar
      */
-    startTransit(targetNode, estimatedTicks) {
-        this.targetNode = targetNode;
-        this.inTransit = true;
+    /**
+     * Inicia el tránsito hacia un nodo destino.
+     * @param {Object} targetNode      - Nodo destino (objeto de NODES)
+     * @param {number} estimatedTicks  - Ticks estimados para llegar
+     * @param {Array|null} routeCoords - Waypoints [[lng,lat],...] de OSRM (opcional)
+     */
+    startTransit(targetNode, estimatedTicks, routeCoords = null) {
+        this.targetNode    = targetNode;
+        this.inTransit     = true;
         this.routeProgress = 0;
         this.routeDuration = Math.max(1, estimatedTicks);
+
+        // Guardar ruta real si está disponible
+        this.routeCoords = (routeCoords && routeCoords.length >= 2) ? routeCoords : null;
+
+        // Pre-calcular longitudes acumuladas de segmentos (O(n) una vez)
+        // para que samplePolyline() sea O(n) búsqueda pero sin costo por tick
+        this._routeSegmentData = this.routeCoords
+            ? buildSegmentData(this.routeCoords)
+            : null;
     }
 
     /**
      * Avanza el progreso de ruta por 1 tick.
      * @returns {boolean} true si llegó al destino
+     */
+    /**
+     * Avanza el progreso de ruta por 1 tick.
+     * Usa la ruta real de OSRM si está disponible, o interpolación lineal.
+     * @returns {boolean} true si llegó al destino este tick
      */
     advanceRoute() {
         if (!this.inTransit || !this.targetNode) return false;
@@ -213,20 +241,32 @@ export class Human extends Agent {
 
         if (this.routeProgress >= 1.0) {
             // Llegó al destino
-            this.currentNode = this.targetNode;
-            this.position = { lat: this.targetNode.lat, lng: this.targetNode.lng };
-            this.targetNode = null;
-            this.inTransit = false;
-            this.routeProgress = 0;
+            this.currentNode       = this.targetNode;
+            this.position          = { lat: this.targetNode.lat, lng: this.targetNode.lng };
+            this.targetNode        = null;
+            this.inTransit         = false;
+            this.routeProgress     = 0;
+            this.routeCoords       = null;
+            this._routeSegmentData = null;
             return true;
         }
 
-        // Interpolar posición (lineal por ahora, Daniel usa turf.along() después)
-        if (this.currentNode && this.targetNode) {
+        if (this.routeCoords && this._routeSegmentData) {
+            // ── Interpolación sobre la polilínea real (OSRM) ──────────────────
+            // samplePolyline es O(n) sobre los segmentos, sin llamadas a turf
+            const pos = samplePolyline(
+                this.routeCoords,
+                this._routeSegmentData,
+                this.routeProgress
+            );
+            if (pos) this.position = pos;
+
+        } else if (this.currentNode && this.targetNode) {
+            // ── Fallback: interpolación lineal directa ────────────────────────
             const t = this.routeProgress;
             this.position = {
                 lat: this.currentNode.lat + (this.targetNode.lat - this.currentNode.lat) * t,
-                lng: this.currentNode.lng + (this.targetNode.lng - this.currentNode.lng) * t
+                lng: this.currentNode.lng + (this.targetNode.lng - this.currentNode.lng) * t,
             };
         }
 
