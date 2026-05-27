@@ -88,7 +88,50 @@ export class ResultsScreen {
         });
         
         document.getElementById('btn-export').addEventListener('click', () => {
-            alert('En el futuro, esto generará un PDF con el reporte completo.');
+            // Creamos una ventana temporal para imprimir
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(`
+                <html>
+                <head>
+                    <title>Reporte Epidemiológico - Simulador</title>
+                    <style>
+                        body { font-family: 'Inter', sans-serif; padding: 40px; color: #111; }
+                        h1 { color: #312e81; border-bottom: 2px solid #e0e7ff; padding-bottom: 10px; }
+                        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #ddd; }
+                        th { background-color: #f3f4f6; color: #374151; }
+                        .footer { margin-top: 50px; font-size: 12px; color: #6b7280; text-align: center; }
+                    </style>
+                </head>
+                <body>
+                    <h1>Reporte Final de Simulación</h1>
+                    <p><strong>Ubicación:</strong> San Felipe, Yaracuy</p>
+                    <p><strong>Fecha del reporte:</strong> ${new Date().toLocaleDateString()}</p>
+                    
+                    <table>
+                        <tr><th>Métrica</th><th>Valor</th></tr>
+                        <tr><td>Duración Total</td><td>${stats.duration} días</td></tr>
+                        <tr><td>Total Contagiados</td><td>${stats.totalInfected}</td></tr>
+                        <tr><td>Total Fallecidos</td><td>${stats.totalDead}</td></tr>
+                        <tr><td>Pico de Infectados</td><td>${stats.peakInfected} (Día ${stats.peakDay})</td></tr>
+                        <tr><td>Tasa de Mortalidad</td><td>${tasaMortalidad}%</td></tr>
+                        <tr><td>R₀ Máximo Observado</td><td>${stats.maxR0.toFixed(2)}</td></tr>
+                        <tr><td>Recuperados</td><td>${stats.totalRecovered}</td></tr>
+                        <tr><td>Vacunados</td><td>${stats.totalVaccinated}</td></tr>
+                    </table>
+
+                    <div class="footer">
+                        Generado automáticamente por el Simulador de Epidemias
+                    </div>
+                </body>
+                </html>
+            `);
+            printWindow.document.close();
+            // Esperar a que cargue el DOM de la nueva ventana antes de imprimir
+            setTimeout(() => {
+                printWindow.print();
+                // Opcional: printWindow.close();
+            }, 500);
         });
     }
 

@@ -6,7 +6,7 @@
 /* ---- Contenedor raíz ---- */
 #setup-screen {
     display: flex;
-    align-items: center;
+    align-items: flex-start; /* Evita que el centro empuje el contenido hacia arriba fuera del scroll */
     justify-content: center;
     width: 100vw;
     height: 100vh;
@@ -37,6 +37,7 @@
     z-index: 1;
     width: 100%;
     max-width: 780px;
+    margin: auto; /* Centra el contenido cuando es menor a 100vh */
     background: rgba(17,17,24,0.92);
     backdrop-filter: blur(24px) saturate(1.4);
     border: 1px solid var(--border-default);

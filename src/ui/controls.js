@@ -46,6 +46,9 @@ export class Controls {
             <button class="btn-intervention type-research" id="btn-cure" data-disease="ALL">
                 <span>📊</span> Cura Experimental
             </button>
+            <button class="btn-intervention" id="btn-end-sim" data-disease="ALL" style="border-color: var(--color-i); color: var(--color-i);">
+                <span>🏁</span> Terminar
+            </button>
         `;
 
         // Conectar clicks al motor
@@ -57,6 +60,7 @@ export class Controls {
             'btn-clean-water':(sim) => sim.applyBreedingRemoval(),
             'btn-dots':       (sim) => sim.applyTreatment('dots'),
             'btn-cure':       (sim) => sim.applyTreatment('experimental'),
+            'btn-end-sim':    (sim) => sim.forceEnd(),
         };
 
         const buttons = this.container.querySelectorAll('.btn-intervention');
