@@ -16,7 +16,6 @@ import {
     haversineMeters
 } from './collision.js';
 import {
-    preCalculateRoutes,
     getRoute
 } from './pathfinding.js';
 
@@ -90,13 +89,8 @@ export class Simulation {
         this._applyInitialVaccination();
         this.running = true;
 
-        // Pre-calcular todas las rutas OSRM antes de iniciar el loop.
-        // Con fallback automático a línea recta si la API no responde.
-        try {
-            await preCalculateRoutes(NODES);
-        } catch (err) {
-            console.warn('[Simulation] Pathfinding falló, usando interpolación lineal:', err);
-        }
+        // Las rutas OSRM ya fueron pre-calculadas por main.js antes de
+        // llamar a sim.start(), por eso no se repiten aquí.
 
         this._scheduleLoop();
         this._emitEvent('Inicio de simulación');
@@ -542,8 +536,8 @@ export class Simulation {
 
     _spawnAgents() {
         _agentIdCounter = 0;
-        const residentialNodes = NODES.filter(n => n.type === 'residential');
-        const workerNodes = NODES.filter(n => ['labor', 'educational'].includes(n.type));
+        const residentialNodes = NODES.filter(n => n.tipo === 'Residencial');
+        const workerNodes = NODES.filter(n => ['Educativo/Laboral', 'Comercial', 'Gubernamental', 'Salud'].includes(n.tipo));
         const N = this.options.population;
         const dist = AGENT_DISTRIBUTION;
 

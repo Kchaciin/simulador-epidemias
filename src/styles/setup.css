@@ -5,15 +5,17 @@
 
 /* ---- Contenedor raíz ---- */
 #setup-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
     display: flex;
-    align-items: flex-start; /* Evita que el centro empuje el contenido hacia arriba fuera del scroll */
+    align-items: flex-start;
     justify-content: center;
-    width: 100vw;
-    height: 100vh;
-    position: relative;
     overflow-y: auto;
     padding: var(--space-6) var(--space-4);
+    background: var(--bg-void);
 }
+
 
 /* Fondo animado */
 .setup-bg {

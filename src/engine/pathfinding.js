@@ -56,47 +56,59 @@ export async function preCalculateRoutes(routePairs, nodeMap, onProgress) {
     let completed = 0;
     const total = routePairs.length;
 
-    const promises = routePairs.map(({ from, to }) => {
-        const f = nodeMap[from];
-        const t = nodeMap[to];
-        if (!f || !t) return Promise.resolve();
+    // Procesar en lotes de 5 para no saturar al servidor OSRM (anti-DDoS)
+    const chunkSize = 5;
+    
+    for (let i = 0; i < total; i += chunkSize) {
+        const chunk = routePairs.slice(i, i + chunkSize);
+        
+        const chunkPromises = chunk.map(({ from, to }) => {
+            const f = nodeMap[from];
+            const t = nodeMap[to];
+            if (!f || !t) return Promise.resolve();
 
-        const keyFwd = `${from}→${to}`;
-        const keyBwd = `${to}→${from}`;
+            const keyFwd = `${from}→${to}`;
+            const keyBwd = `${to}→${from}`;
 
-        const url = `https://router.project-osrm.org/route/v1/foot/${f.lng},${f.lat};${t.lng},${t.lat}?geometries=geojson&overview=full&steps=true&alternatives=true`;
+            const url = `https://router.project-osrm.org/route/v1/foot/${f.lng},${f.lat};${t.lng},${t.lat}?geometries=geojson&overview=full&steps=true&alternatives=true`;
 
-        return fetch(url)
-            .then(res => res.json())
-            .then(data => {
-                if (data?.routes?.[0]) {
-                    const allRoutes = data.routes;
-                    // 35% chance de elegir ruta alternativa → distribuye agentes por más calles
-                    const pick   = allRoutes.length > 1 && Math.random() < 0.55 ? 1 : 0;
-                    const route  = allRoutes[pick];
-                    const coords = route.geometry.coordinates;
-                    const steps  = route.legs?.[0]?.steps ?? [];
+            return fetch(url)
+                .then(res => res.json())
+                .then(data => {
+                    if (data?.routes?.[0]) {
+                        const allRoutes = data.routes;
+                        const pick   = allRoutes.length > 1 && Math.random() < 0.55 ? 1 : 0;
+                        const route  = allRoutes[pick];
+                        const coords = route.geometry.coordinates;
+                        const steps  = route.legs?.[0]?.steps ?? [];
 
-                    const speedZonesFwd = _buildSpeedZones(steps);
-                    const totalKm = coords.length >= 2
-                        ? turf.length(turf.lineString(coords), { units: 'kilometers' }) : 0;
-                    const speedZonesBwd = [...speedZonesFwd].reverse()
-                        .map(z => ({ fromKm: totalKm - z.toKm, toKm: totalKm - z.fromKm, multiplier: z.multiplier }));
+                        const speedZonesFwd = _buildSpeedZones(steps);
+                        const totalKm = coords.length >= 2
+                            ? turf.length(turf.lineString(coords), { units: 'kilometers' }) : 0;
+                        const speedZonesBwd = [...speedZonesFwd].reverse()
+                            .map(z => ({ fromKm: totalKm - z.toKm, toKm: totalKm - z.fromKm, multiplier: z.multiplier }));
 
-                    routes[keyFwd] = { coords, speedZones: speedZonesFwd, length: totalKm };
-                    routes[keyBwd] = { coords: [...coords].reverse(), speedZones: speedZonesBwd, length: totalKm };
-                } else {
-                    _storeStraightLine(keyFwd, keyBwd, f, t);
-                }
-            })
-            .catch(() => _storeStraightLine(keyFwd, keyBwd, f, t))
-            .finally(() => {
-                completed++;
-                if (onProgress) onProgress(completed, total);
-            });
-    });
+                        routes[keyFwd] = { coords, speedZones: speedZonesFwd, length: totalKm };
+                        routes[keyBwd] = { coords: [...coords].reverse(), speedZones: speedZonesBwd, length: totalKm };
+                    } else {
+                        _storeStraightLine(keyFwd, keyBwd, f, t);
+                    }
+                })
+                .catch(() => _storeStraightLine(keyFwd, keyBwd, f, t))
+                .finally(() => {
+                    completed++;
+                    if (onProgress) onProgress(completed, total);
+                });
+        });
 
-    await Promise.all(promises);
+        await Promise.all(chunkPromises);
+        
+        // Pequeño descanso entre lotes para evitar bloqueos del servidor
+        if (i + chunkSize < total) {
+            await new Promise(r => setTimeout(r, 250));
+        }
+    }
+
     console.log(`[pathfinding] ${Object.keys(routes).length} rutas listas (${total} pares × 2 sentidos).`);
 }
 
@@ -182,6 +194,56 @@ export function getRouteLength(route) {
     try {
         return turf.length(turf.lineString(coords), { units: 'kilometers' });
     } catch { return 0; }
+}
+
+// ============================================================
+// buildSegmentData — Pre-calcula longitudes acumuladas de la
+//   polilínea para que samplePolyline() no llame a turf por tick.
+//   @param {Array} coords - [[lng,lat],...]
+//   @returns {{ cumDists: number[], totalLen: number }}
+// ============================================================
+export function buildSegmentData(coords) {
+    if (!coords || coords.length < 2) return { cumDists: [0], totalLen: 0 };
+    const cumDists = [0];
+    let totalLen = 0;
+    for (let i = 1; i < coords.length; i++) {
+        const [lng1, lat1] = coords[i - 1];
+        const [lng2, lat2] = coords[i];
+        // Distancia rápida en grados (aproximación euclídea —
+        // suficiente para interpolación visual dentro de una ciudad)
+        const d = Math.sqrt((lng2 - lng1) ** 2 + (lat2 - lat1) ** 2);
+        totalLen += d;
+        cumDists.push(totalLen);
+    }
+    return { cumDists, totalLen };
+}
+
+// ============================================================
+// samplePolyline — Devuelve la posición {lat,lng} en un
+//   progreso t ∈ [0,1] sobre la polilínea, usando los datos
+//   pre-calculados por buildSegmentData().
+//   @param {Array}  coords       - [[lng,lat],...]
+//   @param {Object} segmentData  - { cumDists, totalLen }
+//   @param {number} t            - Progreso 0→1
+//   @returns {{ lat: number, lng: number } | null}
+// ============================================================
+export function samplePolyline(coords, segmentData, t) {
+    if (!coords || !segmentData || segmentData.totalLen === 0) return null;
+    const target = Math.min(t, 0.9999) * segmentData.totalLen;
+    const { cumDists } = segmentData;
+    // Búsqueda lineal del segmento correspondiente
+    let i = 1;
+    while (i < cumDists.length - 1 && cumDists[i] < target) i++;
+    const segStart = cumDists[i - 1];
+    const segEnd   = cumDists[i];
+    const segLen   = segEnd - segStart;
+    const frac     = segLen > 0 ? (target - segStart) / segLen : 0;
+    const [lng1, lat1] = coords[i - 1];
+    const [lng2, lat2] = coords[i];
+    return {
+        lat: lat1 + (lat2 - lat1) * frac,
+        lng: lng1 + (lng2 - lng1) * frac,
+    };
 }
 
 // ============================================================

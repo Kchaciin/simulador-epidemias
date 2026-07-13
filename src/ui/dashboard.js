@@ -99,24 +99,6 @@ export class Dashboard {
                     </div>
                 </div>
             </div>
-
-            <div class="card animate-in">
-                <div class="card-header">
-                    <h2 class="card-title">Curva Epidémica</h2>
-                </div>
-                <div class="chart-container">
-                    <canvas id="sir-chart"></canvas>
-                </div>
-            </div>
-            
-            <div class="card animate-in">
-                <div class="card-header">
-                    <h2 class="card-title">Intervenciones</h2>
-                </div>
-                <div class="interventions-grid" id="interventions-container">
-                    <!-- Los botones se inyectan desde controls.js -->
-                </div>
-            </div>
         `;
     }
 

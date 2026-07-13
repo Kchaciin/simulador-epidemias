@@ -46,9 +46,14 @@ export class Controls {
             <button class="btn-intervention type-research" id="btn-cure" data-disease="ALL">
                 <span>📊</span> Cura Experimental
             </button>
-            <button class="btn-intervention" id="btn-end-sim" data-disease="ALL" style="border-color: var(--color-i); color: var(--color-i);">
-                <span>🏁</span> Terminar
-            </button>
+            <div style="grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 8px;">
+                <button class="btn-intervention" id="btn-export-stats" style="flex:1; border-color: #60a5fa; color: #60a5fa;">
+                    <span>📥</span> Descargar
+                </button>
+                <button class="btn-intervention" id="btn-end-sim" data-disease="ALL" style="flex:1; border-color: var(--color-i); color: var(--color-i);">
+                    <span>🏁</span> Terminar
+                </button>
+            </div>
         `;
 
         // Conectar clicks al motor
@@ -60,6 +65,7 @@ export class Controls {
             'btn-clean-water':(sim) => sim.applyBreedingRemoval(),
             'btn-dots':       (sim) => sim.applyTreatment('dots'),
             'btn-cure':       (sim) => sim.applyTreatment('experimental'),
+            'btn-export-stats':(sim) => sim.forceEnd(), // Descargar y terminar van a la misma pantalla final
             'btn-end-sim':    (sim) => sim.forceEnd(),
         };
 
@@ -76,10 +82,10 @@ export class Controls {
     }
 
     setupSpeedControls() {
-        const footer = document.getElementById('footer');
-        if(!footer) return;
+        const speedContainer = document.getElementById('speed-controls-container');
+        if(!speedContainer) return;
         
-        footer.innerHTML = `
+        speedContainer.innerHTML = `
             <div class="speed-controls">
                 <button class="btn-speed" data-speed="0">⏸</button>
                 <button class="btn-speed" data-speed="0.5">×0.5</button>
@@ -91,19 +97,20 @@ export class Controls {
             </div>
         `;
 
-        const speedBtns = footer.querySelectorAll('.btn-speed');
+        const speedBtns = speedContainer.querySelectorAll('.btn-speed');
         speedBtns.forEach(btn => {
             btn.addEventListener('click', () => {
                 speedBtns.forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 const speed = parseFloat(btn.dataset.speed);
                 if (this.simulation) {
-                    if (speed === 0) this.simulation.pause();
+                    if (speed === 0) this.simulation.stop();
                     else {
                         if (!this.simulation.running) this.simulation.resume();
                         this.simulation.setSpeed(speed);
                     }
                 }
+                window.__SIM_SPEED = speed;
             });
         });
     }
@@ -112,7 +119,8 @@ export class Controls {
         // Filtrar botones de intervención
         const buttons = this.container.querySelectorAll('.btn-intervention');
         buttons.forEach(btn => {
-            const allowedDiseases = btn.getAttribute('data-disease').split(',');
+            const rawDisease = btn.getAttribute('data-disease') || 'ALL';
+            const allowedDiseases = rawDisease.split(',');
             if (allowedDiseases.includes('ALL') || allowedDiseases.includes(disease)) {
                 btn.style.display = 'flex';
             } else {
